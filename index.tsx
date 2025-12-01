@@ -1,4 +1,3 @@
-
 import React, { useState, useEffect, useRef } from 'react';
 import { createRoot } from 'react-dom/client';
 import { GoogleGenAI } from "@google/genai";
@@ -26,13 +25,14 @@ interface Project {
   generatedTitles: string[];
   structure: SongBlock[];
   lyrics: string;
+  excludedThemes?: string; // Added Excluded Themes
   sunoPrompt: string;
   coverImage?: string;
   
   // Settings
   instruments: string[];
   vocalType: string;
-  djName?: string; // New field for DJ Name
+  djName?: string;
 }
 
 interface SongBlock {
@@ -49,23 +49,19 @@ const GENRES = [
   { label: 'Reggaeton', subgenres: ['Old School', 'Modern', 'Dembow'] },
   { label: 'Pop', subgenres: ['K-Pop', 'Synth Pop', 'Acoustic Pop'] },
   { label: 'EDM', subgenres: ['House', 'Techno', 'Trance'] },
-  { label: 'Ballad', subgenres: ['Piano Ballad', 'Power Ballad', 'Rock Ballad'] }
+  { label: 'Ballad', subgenres: ['Piano Ballad', 'Power Ballad', 'Rock Ballad'] },
+  { label: 'Custom', subgenres: [] } // Added Custom option
 ];
 
-const MOODS = ['Happy', 'Dark', 'Romantic', 'Chill', 'Energetic', 'Melancholic', 'Sexy', 'Festive'];
+const MOODS = ['Happy', 'Dark', 'Romantic', 'Chill', 'Energetic', 'Melancholic', 'Sexy', 'Festive', 'Dreamy', 'Aggressive'];
 
-// Expanded Instrument List based on Salsa/Bachata guides
+// Expanded Instrument List
 const INSTRUMENTS = [
-  // Keyboards & Synths
   'Piano', 'Soft Piano', 'Synthesizer', 'Synth Pads', 'Organ',
-  // Guitars & Strings
   'Guitar', 'Requinto (Lead Guitar)', 'Rhythm Guitar', 'Acoustic Guitar', 'Electric Guitar FX', 'Bass', 'Strings',
-  // Percussion (Latin/General)
   'Congas', 'Bongos', 'Timbales', 'Clave', 'Cowbell', 'Guiro', 'Guira', 'Maracas', 'Drums', 'Shaker',
-  // Wind & Brass
   'Trumpet', 'Trombone', 'Saxophone', 'Brass Section',
-  // Vocals
-  'Backing Vocals', 'Chorus'
+  'Backing Vocals', 'Chorus', '808 Bass', 'Violin', 'Cello'
 ];
 
 // Default Instrument Configurations per Genre
@@ -81,7 +77,8 @@ const GENRE_DEFAULTS: Record<string, string[]> = {
   'Reggaeton': ['Synthesizer', 'Dembow Beat (Drums)', 'Deep Bass', 'Piano'],
   'Pop': ['Drums', 'Bass', 'Synthesizer', 'Guitar', 'Piano', 'Backing Vocals'],
   'EDM': ['Synthesizer', 'Drum Machine', 'Bass', 'FX', 'Piano'],
-  'Ballad': ['Piano', 'Strings', 'Acoustic Guitar', 'Bass']
+  'Ballad': ['Piano', 'Strings', 'Acoustic Guitar', 'Bass'],
+  'Custom': ['Drums', 'Bass', 'Piano', 'Synthesizer'] // Fallback
 };
 
 const BLOCK_SAMPLES: Record<string, string[]> = {
@@ -111,13 +108,21 @@ const BLOCK_SAMPLES: Record<string, string[]> = {
     'Key change transition',
     'Instrumental breakdown',
     'Acapella section',
-    'Build up to final chorus'
+    'Build up to final chorus',
+    'Montuno (Call & Response)'
   ],
   'Drop': [
     'High energy dance section',
     'Heavy bass drop',
     'Synth lead solo',
     'Percussion break'
+  ],
+  'Instrumental': [
+    'Guitar Solo',
+    'Piano Montuno',
+    'Brass Mambo Section',
+    'Synth Lead Solo',
+    'Percussion Break'
   ],
   'Outro': [
     'Fade out',
@@ -152,13 +157,12 @@ const App = () => {
     setIsLoaded(true);
   }, []);
 
-  // Use a ref to keep track of projects for the interval closure
   const projectsRef = useRef(projects);
   useEffect(() => {
     projectsRef.current = projects;
   }, [projects]);
 
-  // Auto-save logic: Save every 60 seconds
+  // Auto-save logic
   useEffect(() => {
     if (!isLoaded) return;
 
@@ -170,34 +174,32 @@ const App = () => {
 
     const intervalId = setInterval(saveToStorage, 60000); // 60 seconds
 
-    // Ensure we save when the user leaves the page
     const handleBeforeUnload = () => saveToStorage();
     window.addEventListener('beforeunload', handleBeforeUnload);
 
     return () => {
       clearInterval(intervalId);
       window.removeEventListener('beforeunload', handleBeforeUnload);
-      saveToStorage(); // Save on unmount
+      saveToStorage();
     };
   }, [isLoaded]);
 
   const createProject = (template: Partial<Project>) => {
     const genre = template.genre || 'Salsa';
-    // Auto-configure instruments based on genre
-    const defaultInstruments = GENRE_DEFAULTS[genre] || GENRE_DEFAULTS['Salsa'];
+    // Use fallback for Custom or unknown genres
+    const defaultInstruments = GENRE_DEFAULTS[genre] || GENRE_DEFAULTS['Custom'];
 
     const newProject: Project = {
       id: Date.now().toString(),
       title: template.title || 'Untitled Project',
       genre: genre,
-      subGenre: template.subGenre || 'Salsa Romántica',
+      subGenre: template.subGenre || (genre === 'Custom' ? 'Alternative' : 'Salsa Romántica'),
       mood: template.mood || 'Romantic',
       styleDescription: '',
       bpm: template.bpm || 95,
       key: template.key || 'Cm',
       createdAt: Date.now(),
       generatedTitles: [],
-      // Default structure optimized for 3-4 minutes
       structure: [
         { id: '1', type: 'Intro', description: 'Instrumental build up', duration: 4 },
         { id: '2', type: 'Verse', description: 'Story begins', duration: 8 },
@@ -209,6 +211,7 @@ const App = () => {
         { id: '8', type: 'Outro', description: 'Fade out', duration: 4 }
       ],
       lyrics: '',
+      excludedThemes: '',
       sunoPrompt: '',
       instruments: defaultInstruments,
       vocalType: 'Male & Female Duet',
@@ -261,7 +264,7 @@ const App = () => {
         {currentProject && view === 'STUDIO' && (
           <div style={{ display: 'flex', alignItems: 'center', gap: '15px' }}>
             <div style={{ fontSize: '14px', color: '#9ca3af' }}>
-              {currentProject.title} <span style={{ margin: '0 10px' }}>/</span> {currentProject.genre}
+              {currentProject.title} <span style={{ margin: '0 10px' }}>/</span> {currentProject.genre === 'Custom' ? currentProject.subGenre : currentProject.genre}
             </div>
             {lastSaved && (
                <div style={{ fontSize: '12px', color: '#6b7280', display:'flex', alignItems:'center', gap:'4px' }}>
@@ -303,6 +306,22 @@ const Dashboard = ({ projects, onCreate, onOpen, onDelete }: any) => {
   const handleCreate = () => {
     onCreate(newProjectForm);
     setIsModalOpen(false);
+    // Reset form defaults
+    setNewProjectForm({ genre: 'Salsa', subGenre: 'Salsa Romántica', mood: 'Romantic', title: '' });
+  };
+
+  const handleGenreChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
+    const selected = e.target.value;
+    if (selected === 'Custom') {
+      setNewProjectForm({ ...newProjectForm, genre: selected, subGenre: '' });
+    } else {
+      const genreObj = GENRES.find(g => g.label === selected);
+      setNewProjectForm({ 
+        ...newProjectForm, 
+        genre: selected, 
+        subGenre: genreObj ? genreObj.subgenres[0] : '' 
+      });
+    }
   };
 
   return (
@@ -329,7 +348,7 @@ const Dashboard = ({ projects, onCreate, onOpen, onDelete }: any) => {
 
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))', gap: '24px' }}>
           
-          {/* Create New Card (Quick Action) */}
+          {/* Create New Card */}
           <div 
              onClick={() => setIsModalOpen(true)}
              style={{
@@ -439,19 +458,13 @@ const Dashboard = ({ projects, onCreate, onOpen, onDelete }: any) => {
                             fontSize: '11px', padding: '4px 10px', borderRadius: '12px', 
                             backgroundColor: '#374151', color: '#9ca3af', fontWeight: '500'
                         }}>
-                            {p.mood}
+                             {p.genre === 'Custom' ? p.subGenre : p.subGenre || p.genre}
                         </span>
                         <span style={{ 
                             fontSize: '11px', padding: '4px 10px', borderRadius: '12px', 
                             backgroundColor: '#374151', color: '#9ca3af', fontWeight: '500'
                         }}>
                             {p.bpm} BPM
-                        </span>
-                        <span style={{ 
-                            fontSize: '11px', padding: '4px 10px', borderRadius: '12px', 
-                            backgroundColor: '#374151', color: '#9ca3af', fontWeight: '500'
-                        }}>
-                            {p.key}
                         </span>
                     </div>
 
@@ -492,7 +505,7 @@ const Dashboard = ({ projects, onCreate, onOpen, onDelete }: any) => {
                   <label style={{ display: 'block', marginBottom: '8px', fontSize: '14px', color: '#d1d5db' }}>Genre</label>
                   <select 
                      value={newProjectForm.genre}
-                     onChange={e => setNewProjectForm({...newProjectForm, genre: e.target.value, subGenre: GENRES.find(g => g.label === e.target.value)?.subgenres[0] || ''})}
+                     onChange={handleGenreChange}
                      style={{ width: '100%', padding: '12px', backgroundColor: '#111827', border: '1px solid #374151', color: 'white', borderRadius: '8px', fontSize: '15px' }}
                   >
                     {GENRES.map(g => <option key={g.label} value={g.label}>{g.label}</option>)}
@@ -500,16 +513,28 @@ const Dashboard = ({ projects, onCreate, onOpen, onDelete }: any) => {
                 </div>
 
                 <div>
-                  <label style={{ display: 'block', marginBottom: '8px', fontSize: '14px', color: '#d1d5db' }}>Sub-Genre</label>
-                  <select 
-                     value={newProjectForm.subGenre}
-                     onChange={e => setNewProjectForm({...newProjectForm, subGenre: e.target.value})}
-                     style={{ width: '100%', padding: '12px', backgroundColor: '#111827', border: '1px solid #374151', color: 'white', borderRadius: '8px', fontSize: '15px' }}
-                  >
-                    {GENRES.find(g => g.label === newProjectForm.genre)?.subgenres.map(s => (
-                      <option key={s} value={s}>{s}</option>
-                    ))}
-                  </select>
+                  <label style={{ display: 'block', marginBottom: '8px', fontSize: '14px', color: '#d1d5db' }}>
+                    {newProjectForm.genre === 'Custom' ? 'Custom Genre Name' : 'Sub-Genre'}
+                  </label>
+                  {newProjectForm.genre === 'Custom' ? (
+                     <input 
+                        type="text"
+                        value={newProjectForm.subGenre}
+                        onChange={e => setNewProjectForm({...newProjectForm, subGenre: e.target.value})}
+                        placeholder="e.g. Jazz, Lo-fi, Rock"
+                        style={{ width: '100%', padding: '12px', backgroundColor: '#111827', border: '1px solid #374151', color: 'white', borderRadius: '8px', fontSize: '15px' }}
+                     />
+                  ) : (
+                    <select 
+                        value={newProjectForm.subGenre}
+                        onChange={e => setNewProjectForm({...newProjectForm, subGenre: e.target.value})}
+                        style={{ width: '100%', padding: '12px', backgroundColor: '#111827', border: '1px solid #374151', color: 'white', borderRadius: '8px', fontSize: '15px' }}
+                    >
+                        {GENRES.find(g => g.label === newProjectForm.genre)?.subgenres.map(s => (
+                        <option key={s} value={s}>{s}</option>
+                        ))}
+                    </select>
+                  )}
                 </div>
               </div>
 
@@ -626,8 +651,6 @@ const ConceptTab = ({ project, onUpdate }: any) => {
   };
 
   const handleTitleSelect = (fullTitle: string) => {
-      // Logic to extract only the English part for the project title, but keep display logic in mind
-      // Assuming format "English Title (Korean Title)"
       const match = fullTitle.match(/^([^(]+)/);
       const englishTitle = match ? match[1].trim() : fullTitle;
       onUpdate({ title: englishTitle });
@@ -704,8 +727,67 @@ const ConceptTab = ({ project, onUpdate }: any) => {
 };
 
 // --- TAB: Structure ---
+const STRUCTURE_TEMPLATES = {
+  'Custom': [],
+  'Standard Pop (3:00)': [
+    { type: 'Intro', description: 'Instrumental build up', duration: 4 },
+    { type: 'Verse', description: 'Story begins', duration: 8 },
+    { type: 'Chorus', description: 'Main hook', duration: 8 },
+    { type: 'Verse', description: 'Story develops', duration: 8 },
+    { type: 'Chorus', description: 'Main hook', duration: 8 },
+    { type: 'Bridge', description: 'Emotional peak', duration: 6 },
+    { type: 'Chorus', description: 'Final powerful hook', duration: 8 },
+    { type: 'Outro', description: 'Fade out', duration: 4 }
+  ],
+  'Hip-Hop / Rap (2:30)': [
+    { type: 'Intro', description: 'Beat start', duration: 4 },
+    { type: 'Chorus', description: 'Main Hook', duration: 8 },
+    { type: 'Verse', description: 'Verse 1 (16 bars)', duration: 16 },
+    { type: 'Chorus', description: 'Hook', duration: 8 },
+    { type: 'Verse', description: 'Verse 2 (16 bars)', duration: 16 },
+    { type: 'Chorus', description: 'Hook', duration: 8 },
+    { type: 'Outro', description: 'Fade out', duration: 4 }
+  ],
+  'Viral Short (TikTok)': [
+     { type: 'Chorus', description: 'Hook immediately', duration: 8 },
+     { type: 'Verse', description: 'Quick context', duration: 8 },
+     { type: 'Chorus', description: 'Hook repetition', duration: 8 }
+  ],
+  'Extended Club Mix': [
+     { type: 'Intro', description: 'DJ Intro (Percussion)', duration: 8 },
+     { type: 'Verse', description: 'Minimal vocals', duration: 8 },
+     { type: 'Drop', description: 'Main Drop', duration: 8 },
+     { type: 'Bridge', description: 'Breakdown', duration: 8 },
+     { type: 'Drop', description: 'Second Drop', duration: 8 },
+     { type: 'Outro', description: 'DJ Outro', duration: 8 }
+  ],
+  'Salsa On2 (Classic)': [
+     { type: 'Intro', description: 'Percussion & Brass buildup', duration: 8 },
+     { type: 'Verse', description: 'Cuerpo (Storytelling)', duration: 16 },
+     { type: 'Chorus', description: 'Coro (Main Hook)', duration: 8 },
+     { type: 'Verse', description: 'Cuerpo (Development)', duration: 16 },
+     { type: 'Chorus', description: 'Coro (Main Hook)', duration: 8 },
+     { type: 'Bridge', description: 'Montuno (Call & Response)', duration: 16 },
+     { type: 'Instrumental', description: 'Mambo (Horn Section)', duration: 8 },
+     { type: 'Chorus', description: 'Coro Final', duration: 8 },
+     { type: 'Outro', description: 'Moña & Fade out', duration: 8 }
+  ],
+  'Sensual Bachata (Modern)': [
+     { type: 'Intro', description: 'Requinto melodic solo', duration: 8 },
+     { type: 'Verse', description: 'Soft vocals, romantic', duration: 16 },
+     { type: 'Chorus', description: 'Catchy Hook', duration: 8 },
+     { type: 'Verse', description: 'Building tension', duration: 16 },
+     { type: 'Chorus', description: 'Catchy Hook', duration: 8 },
+     { type: 'Instrumental', description: 'Mambo (Guitar Solo)', duration: 8 },
+     { type: 'Drop', description: 'Bass & Percussion Break', duration: 4 },
+     { type: 'Chorus', description: 'Final Hook', duration: 8 },
+     { type: 'Outro', description: 'Guitar fade out', duration: 4 }
+  ]
+};
+
 const StructureTab = ({ project, onUpdate }: any) => {
-  // Simple Drag and Drop simulation by array reordering
+  const [selectedTemplate, setSelectedTemplate] = useState('Custom');
+
   const moveBlock = (index: number, direction: -1 | 1) => {
      const newStructure = [...project.structure];
      if (index + direction < 0 || index + direction >= newStructure.length) return;
@@ -737,14 +819,41 @@ const StructureTab = ({ project, onUpdate }: any) => {
       onUpdate({ structure: newStructure });
   };
 
+  const applyTemplate = (templateName: string) => {
+    setSelectedTemplate(templateName);
+    if (templateName === 'Custom') return;
+
+    // @ts-ignore
+    const template = STRUCTURE_TEMPLATES[templateName];
+    if (template) {
+        const newStructure = template.map((block: any, idx: number) => ({
+            ...block,
+            id: Date.now().toString() + idx
+        }));
+        onUpdate({ structure: newStructure });
+    }
+  };
+
   return (
     <div style={{ maxWidth: '1000px', margin: '0 auto' }}>
         <h2 style={{ borderBottom: '1px solid #374151', paddingBottom: '15px', marginBottom: '20px' }}>🎹 곡 구조 설계 (Structure Editor)</h2>
-        <p style={{ color: '#9ca3af', marginBottom: '20px' }}>Suno 프롬프트에 반영될 곡의 흐름을 배치하세요. 가사 생성 시 이 구조가 사용됩니다.</p>
-        <p style={{ color: '#e11d48', fontSize: '14px', marginBottom: '20px', fontWeight: 'bold' }}>⚡ 3~4분 길이의 곡을 위해 Verse와 Chorus를 충분히 배치하세요 (예: V1-C1-V2-C2-Bridge-C3).</p>
+        
+        <div style={{ marginBottom: '25px', display: 'flex', alignItems: 'center', gap: '15px' }}>
+            <span style={{ color: '#d1d5db', fontSize: '14px' }}>구조 템플릿 불러오기:</span>
+            <select 
+                value={selectedTemplate} 
+                onChange={(e) => applyTemplate(e.target.value)}
+                style={{ padding: '8px 12px', borderRadius: '8px', backgroundColor: '#111827', color: 'white', border: '1px solid #4b5563' }}
+            >
+                {Object.keys(STRUCTURE_TEMPLATES).map(t => (
+                    <option key={t} value={t}>{t}</option>
+                ))}
+            </select>
+            <span style={{ fontSize: '12px', color: '#9ca3af' }}>* 선택 시 현재 구조가 변경됩니다.</span>
+        </div>
 
         <div style={{ display: 'flex', gap: '10px', marginBottom: '30px', flexWrap: 'wrap' }}>
-            {['Intro', 'Verse', 'Chorus', 'Bridge', 'Drop', 'Outro'].map(type => (
+            {['Intro', 'Verse', 'Chorus', 'Bridge', 'Drop', 'Instrumental', 'Outro'].map(type => (
                 <button 
                     key={type} 
                     onClick={() => addBlock(type)}
@@ -869,38 +978,33 @@ const StructureTab = ({ project, onUpdate }: any) => {
 // --- TAB: Lyrics ---
 const LyricsTab = ({ project, onUpdate }: any) => {
   const [loading, setLoading] = useState(false);
+  const [language, setLanguage] = useState('Korean & English Mix');
+  const [lyricLength, setLyricLength] = useState('Standard (~3:00)');
 
   const generateLyrics = async () => {
     setLoading(true);
     try {
         const structureText = project.structure.map((s: SongBlock) => `[${s.type}]: ${s.description}`).join('\n');
         
-        // BPM Logic to determine Target Duration
-        const bpm = project.bpm || 95; // Default to 95 if undefined
-        const isFast = bpm >= 105;
-        const targetDuration = isFast ? "3 minutes" : "2 minutes 30 seconds";
-        
-        const durationInstruction = isFast 
-            ? `Target Duration: ${targetDuration}. The BPM is FAST (${bpm}), so you need MORE lines and lyrics to fill the time.`
-            : `Target Duration: ${targetDuration}. The BPM is SLOW (${bpm}), so write lyrics that can be sung slowly (fewer lines, more sustain).`;
-
         const prompt = `
           Write lyrics for a ${project.genre} song titled "${project.title}".
           Mood: ${project.mood}.
-          Style Description (IMPORTANT): ${project.styleDescription || 'Standard style'}.
-          BPM: ${bpm}
+          Style Description: ${project.styleDescription || 'Standard style'}.
+          BPM: ${project.bpm || 95}
+          Language Preference: ${language}.
+          Target Duration: ${lyricLength}.
           Structure:
           ${structureText}
-          
-          Language: English (Title and Lyrics must be in English).
+
+          Negative Constraints (DO NOT INCLUDE): ${project.excludedThemes || 'None'}.
           
           Instructions:
           - Reflect the "Style Description" in the choice of words and emotional tone.
-          - **${durationInstruction}**
-          - Adjust the lyric density to match the tempo.
+          - Target Duration is ${lyricLength}. Adjust the number of lines and stanza length accordingly.
+          - If 'Short', keep verses concise. If 'Long' or 'Epic', expand verses and add more depth.
           - Output format: Include the structure tags (e.g., [Verse 1]) before the lyrics.
           - Rhythmic flow is VERY IMPORTANT for dancing.
-          ${project.djName ? `- IMPORTANT: Include a shoutout to "${project.djName}" in the Intro or Outro (e.g., "DJ ${project.djName} on the mix", "Listen to ${project.djName}").` : ''}
+          ${project.djName ? `- IMPORTANT: Include a shoutout to "${project.djName}" in the Intro or Outro (e.g., "DJ ${project.djName} on the mix").` : ''}
         `;
 
         const response = await genAI.models.generateContent({
@@ -928,25 +1032,60 @@ const LyricsTab = ({ project, onUpdate }: any) => {
         <h2 style={{ borderBottom: '1px solid #374151', paddingBottom: '15px', marginBottom: '20px' }}>🎤 가사 작업 (Lyrics)</h2>
         
         <div style={{ backgroundColor: '#111827', padding: '15px', borderRadius: '8px', border: '1px solid #374151', marginBottom: '20px' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '20px' }}>
                 <div>
                     <p style={{ margin: '0 0 5px 0', fontSize: '13px', color: '#9ca3af' }}>현재 적용된 스타일:</p>
                     <p style={{ margin: 0, fontWeight: 'bold', color: '#e11d48' }}>
                         {project.styleDescription || '설정된 스타일 없음'}
                     </p>
                 </div>
-                {project.djName && (
-                    <div style={{ textAlign: 'right' }}>
-                        <p style={{ margin: '0 0 5px 0', fontSize: '13px', color: '#9ca3af' }}>DJ Name:</p>
-                        <p style={{ margin: 0, fontWeight: 'bold', color: '#3b82f6' }}>{project.djName}</p>
+                <div style={{ display: 'flex', gap: '15px', flexWrap: 'wrap' }}>
+                    <div>
+                        <p style={{ margin: '0 0 5px 0', fontSize: '13px', color: '#9ca3af' }}>생성 언어 설정:</p>
+                        <select 
+                            value={language} 
+                            onChange={e => setLanguage(e.target.value)}
+                            style={{ padding: '6px', backgroundColor: '#374151', color: 'white', border: 'none', borderRadius: '4px', fontSize: '13px' }}
+                        >
+                            <option>Korean & English Mix</option>
+                            <option>Korean Only</option>
+                            <option>English Only</option>
+                            <option>Spanish & English (Latin)</option>
+                        </select>
                     </div>
-                )}
+                    <div>
+                         <p style={{ margin: '0 0 5px 0', fontSize: '13px', color: '#9ca3af' }}>가사 길이 (Duration):</p>
+                         <select 
+                            value={lyricLength} 
+                            onChange={e => setLyricLength(e.target.value)}
+                            style={{ padding: '6px', backgroundColor: '#374151', color: 'white', border: 'none', borderRadius: '4px', fontSize: '13px' }}
+                        >
+                            <option value="Short (~2:00)">Short (~2:00)</option>
+                            <option value="Standard (~3:00)">Standard (~3:00)</option>
+                            <option value="Long (~4:00)">Long (~4:00)</option>
+                            <option value="Epic (~5:00+)">Epic (~5:00+)</option>
+                         </select>
+                    </div>
+                </div>
             </div>
-            {/* Display BPM and Target Duration info */}
-            <div style={{ marginTop: '10px', paddingTop: '10px', borderTop: '1px solid #374151', fontSize: '13px', color: '#9ca3af' }}>
+
+            {/* Excluded Themes Input */}
+            <div style={{ marginTop: '15px', borderTop: '1px solid #374151', paddingTop: '15px' }}>
+                <label style={{ display: 'block', marginBottom: '5px', fontSize: '13px', color: '#9ca3af' }}>제외할 키워드/테마 (Excluded Prompt):</label>
+                <input 
+                    type="text" 
+                    value={project.excludedThemes || ''}
+                    onChange={e => onUpdate({ excludedThemes: e.target.value })}
+                    placeholder="가사에 포함하지 않을 단어나 주제를 입력하세요 (예: 이별, 술, 욕설, 특정 단어)"
+                    style={{ width: '100%', padding: '10px', backgroundColor: '#374151', border: 'none', borderRadius: '4px', color: 'white', fontSize: '13px' }}
+                />
+            </div>
+
+            {/* Display BPM info */}
+            <div style={{ marginTop: '10px', paddingTop: '10px', fontSize: '13px', color: '#9ca3af' }}>
                 <span>BPM: {project.bpm} ({project.bpm >= 105 ? 'Fast' : 'Slow'})</span>
                 <span style={{ margin: '0 10px' }}>→</span>
-                <span style={{ color: '#fbbf24' }}>목표 길이: {project.bpm >= 105 ? '약 3분' : '약 2분 30초'}</span>
+                <span style={{ color: '#fbbf24' }}>AI가 설정된 길이에 맞춰 가사 줄 수를 조절합니다.</span>
             </div>
         </div>
 
@@ -959,7 +1098,7 @@ const LyricsTab = ({ project, onUpdate }: any) => {
                     color: 'white', border: 'none', borderRadius: '8px', fontWeight: 'bold', cursor: loading ? 'wait' : 'pointer' 
                 }}
             >
-                {loading ? '작사 중 (AI Thinking)...' : 'AI 가사 생성하기 (Auto Duration)'}
+                {loading ? '작사 중 (AI Thinking)...' : 'AI 가사 생성하기 (Generate)'}
             </button>
             <button
                  onClick={copyToClipboard}
@@ -970,7 +1109,7 @@ const LyricsTab = ({ project, onUpdate }: any) => {
                     fontWeight: 'bold'
                  }}
             >
-                📋 가사 복사 (Copy)
+                📋 가사 복사
             </button>
         </div>
         
@@ -989,6 +1128,21 @@ const LyricsTab = ({ project, onUpdate }: any) => {
 };
 
 // --- TAB: Sound (Prompt Engineering) ---
+const SAMPLE_PROMPTS = [
+  {
+    label: "💛 Sensual Bachata",
+    text: "A sensual bachata track, 72 BPM, key B minor. Smooth requinto guitar, soft 808 bass, warm pad chords, urban-style kick and snare, gentle percussion, emotional atmosphere. Deep reverb, wide stereo, modern bachata groove. Perfect for sensual dancing."
+  },
+  {
+    label: "💙 Urban Bachata",
+    text: "Urban bachata, 74 BPM, key A minor. Electric guitar riff, 808 sub bass, rhythmic hihats, trap-influenced drums, smooth R&B pads, clean mix, energetic drop. Modern city-night bachata style."
+  },
+  {
+    label: "🤎 Romantic Traditional Mix",
+    text: "Romantic modern-traditional bachata, 86 BPM, key D minor. Requinto melody, acoustic rhythm guitar, bongo and güira, warm bass guitar, soft pads for atmosphere. Clean, emotional, classic dance-floor vibe."
+  }
+];
+
 const SoundTab = ({ project, onUpdate }: any) => {
   const [loading, setLoading] = useState(false);
   const [isDetectingBPM, setIsDetectingBPM] = useState(false);
@@ -1213,6 +1367,41 @@ const SoundTab = ({ project, onUpdate }: any) => {
                         Copy
                     </button>
                 </div>
+
+                {/* SAMPLE PROMPTS SECTION */}
+                <div style={{ marginTop: '20px', borderTop: '1px solid #374151', paddingTop: '15px' }}>
+                    <p style={{ fontSize: '13px', color: '#9ca3af', marginBottom: '10px' }}>📌 Quick Sample Prompts (Bachata)</p>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+                        {SAMPLE_PROMPTS.map((sample, idx) => (
+                            <button 
+                                key={idx}
+                                onClick={() => onUpdate({ sunoPrompt: sample.text })}
+                                style={{ 
+                                    padding: '6px 12px', 
+                                    backgroundColor: '#1f2937', 
+                                    border: '1px solid #374151',
+                                    borderRadius: '20px',
+                                    color: '#d1d5db',
+                                    fontSize: '12px',
+                                    cursor: 'pointer',
+                                    transition: 'all 0.2s',
+                                    whiteSpace: 'nowrap'
+                                }}
+                                onMouseEnter={(e) => {
+                                    e.currentTarget.style.backgroundColor = '#374151';
+                                    e.currentTarget.style.borderColor = '#6b7280';
+                                }}
+                                onMouseLeave={(e) => {
+                                    e.currentTarget.style.backgroundColor = '#1f2937';
+                                    e.currentTarget.style.borderColor = '#374151';
+                                }}
+                                title={sample.text}
+                            >
+                                {sample.label}
+                            </button>
+                        ))}
+                    </div>
+                </div>
             </div>
         </div>
         
@@ -1224,92 +1413,6 @@ const SoundTab = ({ project, onUpdate }: any) => {
                 3. 'Lyrics' 탭에서 생성한 가사를 Suno의 가사 입력창에 붙여넣으세요.
              </p>
         </div>
-
-        <div style={{ marginTop: '20px', padding: '20px', backgroundColor: '#111827', borderRadius: '8px', border: '1px solid #374151' }}>
-            <h4 style={{ margin: '0 0 15px 0', color: '#fbbf24', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <span className="material-symbols-outlined">piano</span> 
-                🎹 장르별 추천 Key 가이드
-            </h4>
-            
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '30px' }}>
-                {/* Salsa Column */}
-                <div>
-                    <h5 style={{ margin: '0 0 10px 0', color: '#e11d48', fontSize: '15px' }}>🎺 살사 (Salsa)</h5>
-                    <p style={{ fontSize: '13px', color: '#9ca3af', marginBottom: '10px' }}>
-                        브라스(트럼펫/트롬본)와 피아노 몬투노가 중심이라 특정 키에서 밝게 들립니다.
-                    </p>
-                    <ul style={{ fontSize: '13px', color: '#d1d5db', paddingLeft: '20px', lineHeight: '1.6' }}>
-                        <li><strong>자주 쓰는 Key:</strong> Am, Dm, Gm, C, F</li>
-                        <li><strong>밝고 에너지:</strong> C, F</li>
-                        <li><strong>라틴 감성/드라마틱:</strong> Am, Dm, Gm</li>
-                    </ul>
-                </div>
-
-                {/* Bachata Column */}
-                <div>
-                    <h5 style={{ margin: '0 0 10px 0', color: '#3b82f6', fontSize: '15px' }}>🎸 바차타 (Bachata)</h5>
-                    <p style={{ fontSize: '13px', color: '#9ca3af', marginBottom: '10px' }}>
-                        기타(레킨토)의 음역대가 중요하여 특정 Minor Key가 많이 쓰입니다.
-                    </p>
-                    <ul style={{ fontSize: '13px', color: '#d1d5db', paddingLeft: '20px', lineHeight: '1.6' }}>
-                        <li><strong>자주 쓰는 Key:</strong> Am, Dm, Em, Bm, G</li>
-                        <li><strong>감성/센슈얼:</strong> Am, Dm, Em</li>
-                        <li><strong>팝/밝은 느낌:</strong> G, Bm</li>
-                    </ul>
-                </div>
-            </div>
-        </div>
-
-        {/* New Instrument Guide Block */}
-        <div style={{ marginTop: '20px', padding: '20px', backgroundColor: '#111827', borderRadius: '8px', border: '1px solid #374151' }}>
-            <h4 style={{ margin: '0 0 15px 0', color: '#fbbf24', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <span className="material-symbols-outlined">music_note</span>
-                🥁 장르별 악기 가이드 (Instrument Guide)
-            </h4>
-
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '30px' }}>
-                {/* Salsa Instruments */}
-                <div>
-                    <h5 style={{ margin: '0 0 10px 0', color: '#e11d48', fontSize: '15px' }}>🎺 살사 (Salsa)</h5>
-                    <p style={{ fontSize: '13px', color: '#9ca3af', marginBottom: '10px' }}>
-                        퍼커션(타악기)과 브라스(금관)가 핵심입니다.
-                    </p>
-                    <div style={{ fontSize: '13px', color: '#d1d5db', lineHeight: '1.6' }}>
-                        <strong style={{ color: '#fff' }}>핵심 악기:</strong>
-                        <ul style={{ paddingLeft: '20px', margin: '5px 0' }}>
-                            <li>Congas, Bongos, Timbales (퍼커션 3대장)</li>
-                            <li>Clave (2-3/3-2 리듬), Bass (튀엘로)</li>
-                            <li>Piano (몬투노), Trumpet, Trombone, Saxophone</li>
-                        </ul>
-                        <strong style={{ color: '#fff' }}>추가 요소:</strong>
-                        <ul style={{ paddingLeft: '20px', margin: '5px 0' }}>
-                            <li>Cowbell, Guiro, Maracas, Chorus/Backing vocals</li>
-                        </ul>
-                    </div>
-                </div>
-
-                {/* Bachata Instruments */}
-                <div>
-                    <h5 style={{ margin: '0 0 10px 0', color: '#3b82f6', fontSize: '15px' }}>🎸 바차타 (Bachata)</h5>
-                    <p style={{ fontSize: '13px', color: '#9ca3af', marginBottom: '10px' }}>
-                        기타 중심의 감성적 분위기와 부드러운 리듬이 특징입니다.
-                    </p>
-                     <div style={{ fontSize: '13px', color: '#d1d5db', lineHeight: '1.6' }}>
-                        <strong style={{ color: '#fff' }}>핵심 악기:</strong>
-                        <ul style={{ paddingLeft: '20px', margin: '5px 0' }}>
-                            <li>Requinto (리드 기타), Rhythm Guitar</li>
-                            <li>Bass (부드러운 라인), Bongos</li>
-                            <li>Guira (금속 긁는 소리 - 필수)</li>
-                        </ul>
-                        <strong style={{ color: '#fff' }}>추가 요소:</strong>
-                        <ul style={{ paddingLeft: '20px', margin: '5px 0' }}>
-                            <li>Strings, Synth pads (모던함)</li>
-                            <li>Soft piano, Electric guitar FX</li>
-                        </ul>
-                    </div>
-                </div>
-            </div>
-        </div>
     </div>
   );
 };
@@ -1318,14 +1421,16 @@ const SoundTab = ({ project, onUpdate }: any) => {
 const ArtTab = ({ project, onUpdate }: any) => {
   const [loading, setLoading] = useState(false);
   const [size, setSize] = useState<'1K'|'2K'|'4K'>('1K');
+  const [artStyle, setArtStyle] = useState('Digital Art');
 
   const generateArt = async () => {
      setLoading(true);
      try {
         const imagePrompt = `Album cover art for a ${project.genre} song titled "${project.title}". 
         Mood: ${project.mood}. 
-        Style: Professional, Vibrant, Digital Art, Music Album Cover.
-        Elements: ${project.concept || 'Abstract musical vibes'}`;
+        Style: ${artStyle}, Professional, High Quality Music Album Cover.
+        Elements: ${project.concept || 'Abstract musical vibes'}.
+        Visual details: No text, artistic composition, vivid colors matched with mood.`;
 
         const response = await genAI.models.generateContent({
             model: 'gemini-3-pro-image-preview',
@@ -1335,7 +1440,6 @@ const ArtTab = ({ project, onUpdate }: any) => {
             }
         });
 
-        // Extract image logic
         if (response.candidates?.[0]?.content?.parts) {
             for (const part of response.candidates[0].content.parts) {
                 if (part.inlineData) {
@@ -1355,7 +1459,20 @@ const ArtTab = ({ project, onUpdate }: any) => {
     <div style={{ maxWidth: '800px', margin: '0 auto', textAlign: 'center' }}>
         <h2 style={{ borderBottom: '1px solid #374151', paddingBottom: '15px', marginBottom: '20px' }}>🎨 앨범 아트워크 (Cover Art)</h2>
         
-        <div style={{ display: 'flex', justifyContent: 'center', gap: '20px', marginBottom: '20px' }}>
+        <div style={{ display: 'flex', justifyContent: 'center', gap: '15px', marginBottom: '20px', flexWrap: 'wrap' }}>
+             <select value={artStyle} onChange={(e) => setArtStyle(e.target.value)}
+                style={{ padding: '10px', borderRadius: '6px', backgroundColor: '#111827', color: 'white', border: '1px solid #374151' }}>
+                <option>Digital Art</option>
+                <option>Photorealistic</option>
+                <option>Anime/Manga</option>
+                <option>Oil Painting</option>
+                <option>Cyberpunk / Neon</option>
+                <option>Vintage Vinyl</option>
+                <option>3D Render</option>
+                <option>Minimalist</option>
+                <option>Abstract Expressionism</option>
+            </select>
+
             <select value={size} onChange={(e: any) => setSize(e.target.value)}
                 style={{ padding: '10px', borderRadius: '6px', backgroundColor: '#111827', color: 'white', border: '1px solid #374151' }}>
                 <option value="1K">1K (Standard)</option>
@@ -1423,7 +1540,6 @@ const ExportTab = ({ project }: any) => {
 };
 
 const BandcampForm = ({ project, onCancel }: any) => {
-    // Form State with Defaults from Project
     const [formData, setFormData] = useState({
         trackName: project.title || '',
         price: '1.00',
@@ -1442,14 +1558,12 @@ const BandcampForm = ({ project, onCancel }: any) => {
     };
 
     const handleSave = () => {
-        // Simulation
         alert('Bandcamp 초안이 저장되었습니다! (Simulation)');
         onCancel();
     };
 
     return (
         <div style={{ maxWidth: '900px', margin: '0 auto', textAlign: 'left', backgroundColor: '#fff', color: '#333', borderRadius: '4px', overflow: 'hidden' }}>
-            {/* Header / Title Bar */}
             <div style={{ padding: '20px', borderBottom: '1px solid #eee', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                 <h2 style={{ margin: 0, fontSize: '18px', fontWeight: 'normal' }}>트랙 추가</h2>
                 <div style={{ display: 'flex', gap: '10px' }}>
@@ -1459,10 +1573,7 @@ const BandcampForm = ({ project, onCancel }: any) => {
             </div>
 
             <div style={{ display: 'flex', padding: '20px', gap: '40px' }}>
-                {/* Left Column (Main Info) */}
                 <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '20px' }}>
-                    
-                    {/* Track Name */}
                     <div>
                         <input 
                             type="text" 
@@ -1472,14 +1583,10 @@ const BandcampForm = ({ project, onCancel }: any) => {
                             style={{ width: '100%', fontSize: '24px', padding: '10px', border: '1px solid #ccc', borderRadius: '3px' }}
                         />
                     </div>
-
-                    {/* Audio File Placeholder */}
                     <div style={{ padding: '20px', backgroundColor: '#f5f5f5', border: '1px dashed #ccc', textAlign: 'center', color: '#666' }}>
                         <p style={{ margin: 0, fontWeight: 'bold', color: '#4b9de9' }}>오디오 추가</p>
                         <p style={{ margin: '5px 0 0', fontSize: '12px' }}>최대 291MB, .wav, .aif 또는 .flac</p>
                     </div>
-
-                    {/* Price */}
                     <div>
                         <label style={{ display: 'block', fontWeight: 'bold', marginBottom: '5px', fontSize: '13px' }}>트랙 가격:</label>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
@@ -1491,14 +1598,7 @@ const BandcampForm = ({ project, onCancel }: any) => {
                             />
                             <span style={{ fontSize: '13px', color: '#4b9de9' }}>미국 달러</span>
                         </div>
-                        <div style={{ marginTop: '5px' }}>
-                            <label style={{ fontSize: '12px', display: 'flex', alignItems: 'center', gap: '5px' }}>
-                                <input type="checkbox" defaultChecked /> 팬들이 원하면 더 많은 비용을 지불하게 하세요
-                            </label>
-                        </div>
                     </div>
-
-                    {/* About */}
                     <div>
                         <label style={{ display: 'block', fontWeight: 'bold', marginBottom: '5px', fontSize: '13px' }}>이 트랙에 관하여:</label>
                         <textarea 
@@ -1507,8 +1607,6 @@ const BandcampForm = ({ project, onCancel }: any) => {
                             style={{ width: '100%', height: '80px', padding: '10px', border: '1px solid #ccc' }} 
                         />
                     </div>
-
-                    {/* Lyrics */}
                     <div>
                         <label style={{ display: 'block', fontWeight: 'bold', marginBottom: '5px', fontSize: '13px' }}>가사:</label>
                         <textarea 
@@ -1517,22 +1615,8 @@ const BandcampForm = ({ project, onCancel }: any) => {
                             style={{ width: '100%', height: '150px', padding: '10px', border: '1px solid #ccc', fontFamily: 'monospace', fontSize: '12px' }} 
                         />
                     </div>
-
-                    {/* Credits */}
-                    <div>
-                        <label style={{ display: 'block', fontWeight: 'bold', marginBottom: '5px', fontSize: '13px' }}>트랙 크레딧:</label>
-                        <textarea 
-                            value={formData.credits} 
-                            onChange={e => handleChange('credits', e.target.value)}
-                            style={{ width: '100%', height: '60px', padding: '10px', border: '1px solid #ccc' }} 
-                        />
-                    </div>
                 </div>
-
-                {/* Right Column (Meta & Art) */}
                 <div style={{ width: '300px', display: 'flex', flexDirection: 'column', gap: '20px' }}>
-                    
-                    {/* Art Upload */}
                     <div>
                         <div style={{ width: '100%', aspectRatio: '1/1', backgroundColor: '#f5f5f5', border: '1px dashed #ccc', display: 'flex', alignItems: 'center', justifyContent: 'center', position: 'relative' }}>
                             {project.coverImage ? (
@@ -1540,13 +1624,10 @@ const BandcampForm = ({ project, onCancel }: any) => {
                             ) : (
                                 <div style={{ textAlign: 'center', padding: '20px' }}>
                                     <p style={{ color: '#4b9de9', fontWeight: 'bold', margin: 0 }}>트랙 아트 업로드</p>
-                                    <p style={{ fontSize: '11px', color: '#999' }}>최소 1400 x 1400 픽셀</p>
                                 </div>
                             )}
                         </div>
                     </div>
-
-                    {/* Artist */}
                     <div>
                         <label style={{ display: 'block', fontWeight: 'bold', marginBottom: '5px', fontSize: '13px' }}>아티스트:</label>
                         <input 
@@ -1557,44 +1638,6 @@ const BandcampForm = ({ project, onCancel }: any) => {
                             style={{ width: '100%', padding: '5px', border: '1px solid #ccc' }} 
                         />
                     </div>
-
-                    {/* Tags */}
-                    <div>
-                        <label style={{ display: 'block', fontWeight: 'bold', marginBottom: '5px', fontSize: '13px' }}>태그:</label>
-                        <input 
-                            type="text" 
-                            value={formData.tags} 
-                            onChange={e => handleChange('tags', e.target.value)}
-                            style={{ width: '100%', padding: '5px', border: '1px solid #ccc' }} 
-                        />
-                    </div>
-
-                    {/* Codes */}
-                    <div>
-                         <label style={{ display: 'block', fontWeight: 'bold', marginBottom: '5px', fontSize: '13px' }}>ISRC / ISWC:</label>
-                         <input 
-                            type="text" placeholder="ISRC" value={formData.isrc} onChange={e => handleChange('isrc', e.target.value)}
-                            style={{ width: '100%', padding: '5px', border: '1px solid #ccc', marginBottom: '5px' }} 
-                        />
-                         <input 
-                            type="text" placeholder="ISWC" value={formData.iswc} onChange={e => handleChange('iswc', e.target.value)}
-                            style={{ width: '100%', padding: '5px', border: '1px solid #ccc' }} 
-                        />
-                    </div>
-
-                    {/* License */}
-                    <div>
-                        <label style={{ display: 'block', fontWeight: 'bold', marginBottom: '5px', fontSize: '13px' }}>특허:</label>
-                        <div style={{ fontSize: '12px' }}>
-                            <label style={{ display: 'block', marginBottom: '5px' }}>
-                                <input type="radio" name="license" checked={formData.license === 'all_rights'} onChange={() => handleChange('license', 'all_rights')} /> 모든 권리 보유 ©
-                            </label>
-                            <label style={{ display: 'block' }}>
-                                <input type="radio" name="license" checked={formData.license === 'cc'} onChange={() => handleChange('license', 'cc')} /> 크리에이티브 커먼즈
-                            </label>
-                        </div>
-                    </div>
-
                 </div>
             </div>
         </div>
