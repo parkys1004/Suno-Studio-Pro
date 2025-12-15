@@ -654,7 +654,23 @@ const StructureTab = ({ project, onUpdate }: any) => {
 
         {/* Intro Style Selector (Bachata Focus) */}
         <div style={{ marginTop: '30px', borderTop: '1px solid #374151', paddingTop: '20px' }}>
-            <h3 style={{ fontSize: '18px', color: '#e11d48', marginBottom: '15px' }}>🎧 인트로 스타일 설정 (Intro Vibe)</h3>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '15px' }}>
+                <h3 style={{ fontSize: '18px', color: '#e11d48', margin: 0 }}>🎧 인트로 스타일 설정 (Intro Vibe)</h3>
+                {project.introStyle && (
+                    <button 
+                        onClick={() => onUpdate({ introStyle: undefined })}
+                        style={{ 
+                            fontSize: '12px', padding: '6px 12px', backgroundColor: '#374151', 
+                            border: '1px solid #4b5563', color: '#d1d5db', borderRadius: '6px', cursor: 'pointer',
+                            display: 'flex', alignItems: 'center', gap: '5px'
+                        }}
+                        title="선택된 인트로 스타일을 해제합니다"
+                    >
+                        <span className="material-symbols-outlined" style={{ fontSize: '14px' }}>close</span>
+                        선택 해제 (Clear)
+                    </button>
+                )}
+            </div>
             <p style={{ fontSize: '13px', color: '#9ca3af', marginBottom: '20px' }}>
                 원하는 인트로 분위기를 선택하면 <strong>가사(Lyrics)</strong>와 <strong>사운드(Prompt)</strong> 생성에 자동으로 반영됩니다.
             </p>
