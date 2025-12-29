@@ -838,11 +838,14 @@ const LyricsTab = ({ project, onUpdate }: any) => {
           - If 'Short', keep verses concise. If 'Long' or 'Epic', expand verses and add more depth.
           - Output format: Include the structure tags (e.g., [Verse 1]) before the lyrics.
           
-          DANCE & RHYTHM OPTIMIZATION (Strict 4/4):
-          - The lyrics MUST fit strictly into a steady 4/4 beat. 
-          - Avoid wordy, poetic lines that disrupt the dance flow. Use percussive, rhythmic phrasing (short and punchy).
-          - Ensure the syllabic count matches the beat exactly (On-Beat). Do not use loose rubato phrasing.
-          - Ideally, match phrasing to the Clave (for Salsa) or Martillo (for Bachata) rhythm.
+          CRITICAL: DANCEABILITY & RHYTHM (Jeong-bak / 정박):
+          - The song must have a comfortable, unchanging, steady beat suitable for social dancing.
+          - Lyrics must match this steady rhythm perfectly (On-Beat). 
+          - Phrasing should be predictable, rhythmic, and punchy, allowing dancers to easily anticipate the beat.
+          - Avoid complex syncopation, rubato, or wordy poetic lines that disrupt the groove.
+          - Structure the syllables to fit a strict 4/4 grid (Metronomic).
+          - ideally, match phrasing to the Clave (for Salsa) or Martillo (for Bachata) rhythm.
+          
           ${project.genre === 'Salsa' ? '- Include distinct "Coro" (Chorus) and "Pregon" (Lead vocal improv) sections. "Coro" lines should be simple and repetitive.' : ''}
           ${project.djName ? `- IMPORTANT: Include a shoutout to "${project.djName}" in EITHER the [Intro] OR the [Outro]. Choose ONE location only. Do NOT repeat it.` : ''}
         `;
@@ -1119,13 +1122,13 @@ const SoundTab = ({ project, onUpdate }: any) => {
             `;
         }
         if (strictBeat) {
-            prefixTags += "[Steady Beat], [Metronomic Precision], [No Rubato], [Immediate Groove]";
+            prefixTags += "[Steady Beat], [Constant Tempo], [No Speed Change], [Comfortable Groove], [Dancer Friendly]";
             danceInstructions = `
             CRITICAL AUDIO REQUIREMENTS (Jeong-bak / 정박):
-            - The song MUST start with a clear, steady beat or percussion count-in. NO atmospheric/ambient fade-ins.
-            - The beat must be METRONOMIC and perfectly steady throughout.
-            - Absolutely NO rubato, NO slow starts, NO tempo fluctuations, NO live performance quirks.
-            - Optimized for social dancing where timing is crucial.
+            1. **UNCHANGING STEADY BEAT**: The BPM must remain exactly the same from start to finish. Absolutely NO tempo fluctuations, slowdowns, or speedups.
+            2. **COMFORTABLE GROOVE**: The beat should be easy to follow and comfortable for dancers. Not too aggressive, just steady and reliable.
+            3. **IMMEDIATE START**: Start with a clear beat or percussion count-in. No long atmospheric intros.
+            4. **NO RUBATO**: Do not use expressive timing variations. Keep it metronomic.
             `;
             if (project.genre === 'Salsa') {
                 danceInstructions += `
@@ -1309,7 +1312,7 @@ const SoundTab = ({ project, onUpdate }: any) => {
                         color: '#e5e7eb', 
                         resize: 'vertical', 
                         fontSize: '14px', 
-                        lineHeight: '1.5',
+                        lineHeight: '1.5', 
                         padding: '10px',
                         borderRadius: '6px',
                         fontFamily: 'monospace',
