@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { createRoot } from 'react-dom/client';
 import { GoogleGenAI } from "@google/genai";
+import { SpeedInsights } from '@vercel/speed-insights/react';
 
 // --- Configuration ---
 const genAI = new GoogleGenAI({ apiKey: process.env.API_KEY });
@@ -1454,7 +1455,7 @@ const SoundTab = ({ project, onUpdate }: any) => {
              <p style={{ margin: 0, fontSize: '13px', color: '#94a3b8' }}>
                 1. 위에서 악기와 설정을 조절하고 '프롬프트 생성'을 누르세요.<br/>
                 2. 'Strict Dance Mode'를 켜면 <strong>[Percussive Intro]</strong> 태그가 추가되어 인트로가 빨라집니다.<br/>
-                3. 생성된 텍스트를 복사하여 Suno.ai의 'Custom Mode' > 'Style of Music'에 붙여넣으세요.<br/>
+                3. 생성된 텍스트를 복사하여 Suno.ai의 'Custom Mode' &gt; 'Style of Music'에 붙여넣으세요.<br/>
                 4. 'Lyrics' 탭에서 생성한 가사를 Suno의 가사 입력창에 붙여넣으세요.
              </p>
         </div>
@@ -2378,6 +2379,7 @@ const App = () => {
           />
         )}
       </main>
+      <SpeedInsights />
     </div>
   );
 };
